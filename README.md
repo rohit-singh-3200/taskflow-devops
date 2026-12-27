@@ -1,152 +1,39 @@
-# TaskFlow DevOps Pipeline
+# TaskFlow · Flask deployments with GitHub Actions
 
-A production-ready Flask task management application built to demonstrate modern DevOps practices, including containerization, CI/CD, and cloud deployment.
+TaskFlow is a Flask task manager backed by MySQL. I use it to follow a change from a Git commit to a running container on EC2. The deployment job depends on the image build and publish job.
 
-## Features
-
-- User Authentication
-- Password Hashing
-- Session Management
-- CRUD Operations
-- MySQL Database
-- Environment Variables
-- Responsive UI
-- Dockerized Application
-- CI/CD Pipeline
-- AWS EC2 Deployment
-
----
-
-
-## Tech Stack
-
-- Python
-- Flask
-- MySQL
-- HTML
-- CSS
-- Git
-- GitHub
-- Docker
-- Docker Compose
-- GitHub Actions
-- AWS EC2
-
----
-
-## Upcoming
-
-- Gunicorn
-- Nginx
-
----
-
-## Project Structure
-
-```text
-.
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── app.py
-├── db.py
-├── docker-compose.yml
-├── docker-compose.prod.yml
-├── Dockerfile
-├── mysql/
-├── static/
-├── templates/
-├── requirements.txt
-└── README.md
+```mermaid
+flowchart TD
+    A[Push to main] --> B[Install Python dependencies]
+    B --> C[Build Docker image]
+    C --> D[Push latest to Docker Hub]
+    D -->|Successful build job| E[SSH to EC2]
+    E --> F[Docker Compose pull and up]
+    F --> G[Flask on port 5000]
+    G --> H[MySQL 8 and persistent volume]
 ```
 
----
+## Run on a development machine
 
-# Installation
-
-## 1. Clone the repository
+Install Docker with Compose v2. From the project root, create an untracked `.env` with `DB_HOST=mysql`, `DB_USER=root`, `DB_NAME=taskflow`, a unique `DB_PASSWORD` and a random `SECRET_KEY`. The [local Compose file](docker-compose.yml) maps `DB_PASSWORD` to the initial MySQL root password. Use this configuration only for an isolated local test.
 
 ```bash
-git clone https://github.com/rohit-singh-3200/taskflow-devops.git
-cd taskflow-devops
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail 30 mysql taskflow
 ```
 
-## 2. Install dependencies
+Open [TaskFlow](http://localhost:5000/), register a test user, create a task and mark it complete. If the first request fails, wait for MySQL to finish initialising and retry. The local file orders startup without a readiness check. Use `docker compose down` to stop the stack while retaining its database volume.
 
-```bash
-pip install -r requirements.txt
-```
+## Deploy an independent copy
 
-## 3. Create a `.env` file
+1. Read [the workflow](.github/workflows/ci.yml) and [production Compose file](docker-compose.prod.yml). Replace the published image name in both with your own Docker Hub repository. The current workflow publishes the mutable `latest` tag.
+2. On the EC2 host, install Docker and Compose, prepare the `taskflow-devops` directory in the SSH user's home and place the production Compose file and `mysql/init.sql` there. The workflow updates images only. Sync changes to host configuration separately.
+3. Create a host-only `.env` with the variables above, a dedicated non-root `DB_USER`, its password and a separate `MYSQL_ROOT_PASSWORD`. Production Compose waits for the MySQL health check.
+4. Configure `DOCKER_USERNAME`, `DOCKER_TOKEN`, `EC2_HOST`, `EC2_USER` and `EC2_SSH_KEY` in Actions. Review the target before pushing to `main`. Keep the Flask debug server isolated from public traffic.
+5. After a run, check `docker compose -f docker-compose.prod.yml ps` on the host and repeat the task test. A green build alone does not verify the web application.
 
-Create a `.env` file in the project root and add the following variables:
+**Data safety.** [The initialisation script](mysql/init.sql) drops and creates tables. Use it only for a fresh database. Never rerun it against data you need. Back up persistent data before changing the stack.
 
-```env
-DB_HOST=localhost
-DB_USER=your_mysql_username
-DB_PASSWORD=your_mysql_password
-DB_NAME=taskflow
-
-SECRET_KEY=your_secret_key
-```
-
-Replace the placeholder values with your own MySQL credentials and a secure secret key.
-
----
-
-## 4. Create the MySQL database
-
-```sql
-CREATE DATABASE taskflow;
-```
-
-Import or create the required tables (`users` and `tasks`) before running the application.
-
----
-
-## 5. Run the application
-
-```bash
-python app.py
-```
-
----
-
-# Docker Deployment
-
-Build and start the containers:
-
-```bash
-docker compose up --build
-```
-
----
-
-# CI/CD Deployment
-
-To enable automated deployment using GitHub Actions:
-
-1. Create the required GitHub repository secrets.
-2. Refer to `.github/workflows/ci.yml` for the complete list of required secret names.
-3. Create a `.env` file on your EC2 instance containing the required environment variables before deploying.
-
-Example `.env` for production:
-
-```env
-DB_HOST=mysql
-DB_USER=your_database_user
-DB_PASSWORD=your_database_password
-DB_NAME=taskflow
-
-MYSQL_ROOT_PASSWORD=your_mysql_root_password
-
-SECRET_KEY=your_secret_key
-```
-
-After configuring the secrets and the `.env` file, every push to the `main` branch will automatically build the Docker image, push it to Docker Hub, and deploy the latest version to the EC2 instance.
-
----
-
-## License
-
-MIT
+See [LICENSE](LICENSE).
